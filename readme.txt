@@ -1,15 +1,14 @@
 === BuddyPress Group Email Subscription ===
-Contributors: boonebgorges, dwenaus, aekeron
+Contributors: dwenaus, boonebgorges
+Description: This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available.
 Tags: buddypress, bp, activities, activity, groups, group, emails, email, notifications, notification, subscribe, subscription, digest, summary
 Requires at least: 2.9.1 BP 1.2
-Tested up to: 3.0.1 BP 1.2.5
+Tested up to: 3.0.1 BP 1.2.5.2
 Stable tag: trunk
-
-This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available.
 
 == Description ==
 
-This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available. Each user can choose how they want to subscribe to their groups. 
+This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available. Each user can choose how they want to subscribe to their groups. The plugin works for hundreds of groups and users.
 
 EMAIL SUBSCRIPTION LEVELS
 There are 5 levels of email subscription options: 
@@ -23,7 +22,7 @@ DEFAULT SUBSCRIPTION STATUS
 Group admins can choose one of the 5 subscription levels as a default that gets applied when new members join. 
 
 DIGEST AND SUMMARY EMAILS
-The daily digest email is sent every morning and contains all the emails from all the groups a user is subscribed to. The digest begins with a helpful topic summary. The weekly summary email contains just the topic titles from the past week. Summary and digest timing can be configured in the back end. 
+The daily digest email is sent every morning and contains all the emails from all the groups a user is subscribed to. The digest begins with a helpful topic summary. The weekly summary email contains just the topic titles from the past week. Summary and digest timing can be configured in the back end. (The admin can view a sample of the digests and summaries in the queue by going adding this to your url: mydomain.com/sum=1. This won't send emails just show what will be sent)
 
 HTML EMAILS
 The digest and summary emails are sent out in multipart HTML and plain text email format. This makes the digest much more readable with better links. The email is multipart so users who need only plain text will get plain text. 
@@ -37,24 +36,26 @@ Users who are not fully subscribed to a group (ie. maybe they are on digest) can
 ADMIN NOTIFICATION
 Group admins can send out an email to all group members from the group's admin section. The email will be sent to all group members regardless of subscription status. This feature is helpful to quickly communicate to the whole group, but it should be used with caution.
 
+MOVING AN EXISTING SITE
+Site admins can reset the subscription level for CURRENT group members by clicking the link at the bottom of the manage members admin page. 
+
 SPAM PROTECTION
 To protect against spam, you can set a minimum number of days users need to be registered before their group activity will be emailed to other users. This feature is off by default, but can be enabled in the admin.
 
 GROUP ADMINS CAN SET SUBSCRIPTION LEVEL
-Group admins can set the subscription level for existing users in the manage members admin page. 
+Group admins can set the subscription level for existing users in the manage members admin page - either one by one or all at once.
 
 The plugin is fully internationalized.
 
 NOTE TO PLUGIN AUTHORS
 If your plugin posts updates to the standard BuddyPress activity stream, then group members who are subscribed via 3. Daily Digest and 5. All Email will get your updates automatically. However people subscribed as 2. Weekly Summary and 4. New Topic will not. If you feel some of your plugin's updates are very important and want to make sure all subscribed members them, then you can filter  'ass_this_activity_is_important' and return TRUE when $type matches your activity. See the ass_this_activity_is_important() function in bp-activity-subscription-functions.php for code you can copy and use. An example: adding a new wiki page would be considered important and should be filtered in, whereas a comment on a wiki page would be less important and should not be hooked in.
 
-
 == Installation ==
 
 1. Install plugin
 2. Go to the front end and set your email options for each of your groups
 3. On the group admin settings, set the default subscription status of existing groups
-4. to enable follow and mute on individual topic pages, edit core file `bp-themes/bp-default/groups/single/forum/topic.php` and add `<?php do_action( 'bp_before_group_forum_topic_posts' ) ?> ` around line 19, just before `<div id="topic-meta">`. A trac request has been added for this hook. so in future versions of BuddyPress, the line may already exist. 
+4. For groups with existing members, go to the bottom of the manage members tab to set all members to the default subscription
 
 == Screenshots ==
 
@@ -67,6 +68,39 @@ If your plugin posts updates to the standard BuddyPress activity stream, then gr
 7. Admin Settings
 
 == Changelog ==
+
+= 2.7.3 =
+fixed bug where hidden groups would not have names in digest, added link to view digest queue in back end (add ?sum=1 to your url to see queue)
+
+= 2.7.2 =
+fixed bug causing wp_cron to misbehave
+
+= 2.7.1 =
+fixed bug where digests were not fired - the next digest will combine all missed ones. Fixed bug where edited topics were removed from digest, added note and link at end of users' notification settings pointing them to place they can edit their group subscriptions
+
+= 2.7 =
+Major re-write to the digest code, implemented caching and drastically sped up processing, other minor changes. see (but not send) what is in the digest queue by visiting mydomain.com/sum=1
+
+= 2.6.4 =
+added 'change email options' link under each group in digest 
+
+= 2.6.3 =
+rewrote the email sending so digest emails are read properly in Outlook. Added a link at bottom of digests to go to my groups to edit notification settings. 
+
+= 2.6.2 =
+fixed sneaky bug where people who requested access to a private group were subscribed to default setting.
+
+= 2.6.1 =
+improves wording of join pull down menu, fix bad follow/mute link. 
+
+= 2.6 =
+allow site admins to set the subscription level for all current users of a group (in manage members)
+
+= 2.5.5 =
+put back text domain, added more translation hooks
+
+= 2.5.4 =
+added css class names, fixed duplication in email display when sending New Topics email
 
 = 2.5.2 =
 fixed class name

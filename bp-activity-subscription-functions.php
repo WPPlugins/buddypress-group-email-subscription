@@ -4,8 +4,8 @@
 // !SEND EMAIL UDPATES FOR FORUM TOPICS AND POSTS
 //
 
+// these hooks are a bit cludgy, but they work to ensure that only new posts get emailed out and post edits don't
 // if the topic is new, set $ass_item_is_new to true and it will get sent, otherwise if an update it won't
-// these hooks are a bit cludgy, but they work
 function ass_item_is_new( $item ) {
 	global $ass_item_is_new;
 	$ass_item_is_new = true;
@@ -18,20 +18,16 @@ function ass_item_is_update( $item ) {
 	$ass_item_is_update = true;
 	return $item;
 }
-add_action( 'bp_activity_get_activity_id', 'ass_item_is_update' );
+add_filter( 'bp_activity_get_activity_id', 'ass_item_is_update' );
 
 
 
 // send email notificaitons for new forum topics
 function ass_group_notification_new_forum_topic( $content ) {
 	global $bp, $ass_item_is_new;
-	
+
 	/* New forum topics only */
 	if ( $content->type != 'new_forum_topic' )
-		return;	
-	
-	/* skip item edits */
-	if ( !$ass_item_is_new )
 		return;	
 
 	/* Check to see if user has been registered long enough */
@@ -41,7 +37,7 @@ function ass_group_notification_new_forum_topic( $content ) {
 	/* Subject & Content */
 	$action = ass_clean_subject( $content->action );
 	$subject = $action . ' [' . get_blog_option( BP_ROOT_BLOG, 'blogname' ) . ']';
-	$the_content = strip_tags( stripslashes( $content->content ) );
+	$the_content = html_entity_decode( strip_tags( stripslashes( $content->content ) ) );
 	
 	$message = sprintf( __(
 '%s
@@ -66,18 +62,27 @@ To view or reply to this topic, log in and go to:
 
 		if ( $user_id == $bp->loggedin_user->id )  // don't send email to topic author	
 			continue;
-			
-		if ( $group_status == 'sub' ) // until we get a real follow link, this will have to do
-			$message = str_replace( "\n---------------------", __("Note: You won't receive replies to this topic. To get them, click the link above then click the 'Follow this topic' button", 'bp-ass')."\n\n---------------------", $message );
 		
 		if ( $group_status == 'sub' || $group_status == 'supersub' )  {
+		
+			if ( !$ass_item_is_new ) //don't send emails for item edits (but do update the digest)
+				continue;			
+				
 			$notice = "\n" . __('Your email setting for this group is: ', 'bp-ass') . ass_subscribe_translate( $group_status );
+			
+			if ( $group_status == 'sub' ) // until we get a real follow link, this will have to do
+				$notice .= __(", therefore you won't receive replies to this topic. To get them, click the link to view this topic on the web then click the 'Follow this topic' button.", 'bp-ass');
+			
 			$user = bp_core_get_core_userdata( $user_id );
 			wp_mail( $user->user_email, $subject, $message . $notice );  // Send the email
+			//echo '<br>Email: ' . $user->user_email;
+			
 		} elseif ( $group_status == 'dig' || $group_status == 'sum' ) {
+		
 			ass_digest_record_activity( $content->id, $user_id, $group_id, $group_status );
+			
 		}
-		//echo '<br>Email: ' . $user->user_email;
+		
 	}	
 	//echo '<p>Subject: ' . $subject;
 	//echo '<pre>'; print_r( $message . $notice ); echo '</pre>';
@@ -107,7 +112,7 @@ function ass_group_notification_forum_reply( $content ) {
 	/* Subject & Content */
 	$action = ass_clean_subject( $content->action );
 	$subject = $action . ' [' . get_blog_option( BP_ROOT_BLOG, 'blogname' ) . ']';
-	$the_content = strip_tags( stripslashes( $content->content ) );
+	$the_content = html_entity_decode( strip_tags( stripslashes( $content->content ) ) );
 	
 	$message = sprintf( __(
 '%s
@@ -210,7 +215,7 @@ function ass_group_notification_activity( $content ) {
 	/* Subject & Content */
 	$action = ass_clean_subject( $content->action );
 	$subject = $action . ' [' . get_blog_option( BP_ROOT_BLOG, 'blogname' ) . ']';
-	$the_content = strip_tags( stripslashes( $content->content ) );
+	$the_content = html_entity_decode( strip_tags( stripslashes( $content->content ) ) );
 	
 	// TODO: if there is no content, perhaps we should not send the email?
 		
@@ -235,7 +240,7 @@ To view or reply, log in and follow the link below:
 	$group_id = $content->item_id;
 	$subscribed_users = groups_get_groupmeta( $group_id , 'ass_subscribed_users' );
 	
-	//if ( $type == 'joined_group' )  // a failed attempt at restricting group joins to admins and mods
+	//if ( $type == 'joined_group' )  // a failed attempt at restricting group join email to admins and mods
 	//	$group_admins_mods = ass_get_group_admins_mods( $group_id );
 		
 	$this_activity_is_important = apply_filters( 'ass_this_activity_is_important', false, $type );	
@@ -251,7 +256,7 @@ To view or reply, log in and follow the link below:
 		//	if ( !$group_admins_mods[ $user_id ] )
 		//		continue;
 			
-		// activity notifications only go to Email and Digest. However plugin authors can make important activity updates get emailed out to Weekly summary and New topics by using the ass_group_notification_activity action hook. 
+		// activity update notifications only go to Email and Digest. However plugin authors can make important activity updates get emailed out to Weekly summary and New topics by using the ass_group_notification_activity action hook. 
 		
 		if ( $group_status == 'supersub' || $group_status == 'sub' && $this_activity_is_important ) {
 			$notice = "\n" . __('Your email setting for this group is: ', 'bp-ass') . ass_subscribe_translate( $group_status );
@@ -349,6 +354,7 @@ function ass_group_subscribe_settings ( $group = false ) {
 	$submit_link = $bp->root_domain . '/' . $bp->groups->slug . '/' . $bp->groups->current_group->slug . '/notifications';
 	
 	?>
+	<div id="ass-email-subscriptions-options-page">
 	<h3 class="activity-subscription-settings-title">Email Subscription Options</h3>
 	<form action="<?php echo $submit_link ?>" method="post">
 	<input type="hidden" name="ass_group_id" value="<?php echo $group->id; ?>"/>
@@ -386,7 +392,7 @@ function ass_group_subscribe_settings ( $group = false ) {
 	<p class="ass-sub-note"><?php _e('Note: Normally, you receive email notifications for topics you start or comment on. This can be changed at', 'bp-ass'); ?> <a href="<?php echo $bp->loggedin_user->domain . 'settings/notifications/' ?>"><?php _e('email notifications', 'bp-ass'); ?></a>.</p>
 	
 	</form>
-
+	</div><!-- end ass-email-subscriptions-options-page -->
 	<?php
 }
 
@@ -444,18 +450,24 @@ function ass_group_subscribe_button( $group = false ) {
 		$group =& $groups_template->group;
 
 	if ( !is_user_logged_in() || $group->is_banned || !$group->is_member )
-		return false;
+		return;
+	
+	// if we're looking at someone elses list of groups hide the subscription
+	if ( $bp->displayed_user->id && ( $bp->loggedin_user->id != $bp->displayed_user->id ) )
+		return;
 	
 	$group_status = ass_get_group_subscription_status( $bp->loggedin_user->id, $group->id );
 	
 	if ( $group_status == 'no' )
 		$group_status = NULL;
 		
-	$link_text = __('Email Options', 'bp-ass');
-	$gemail_icon_class = 'class="gemail_icon"';
-	$sep = '/ ';
+	$status_desc = __('Your email status is ', 'bp-ass');
+	$link_text = __('change', 'bp-ass');
+	$gemail_icon_class = ' gemail_icon';
+	$sep = '';
 	
 	if ( !$group_status ) {
+		//$status_desc = '';
 		$link_text = __('Get email updates', 'bp-ass');
 		$gemail_icon_class = '';
 		$sep = '';
@@ -465,17 +477,18 @@ function ass_group_subscribe_button( $group = false ) {
 	?>
 		
 	<div class="group-subscription-div">
-		<span <?php echo $gemail_icon_class ?> id="gsubstat-<?php echo $group->id; ?>"><?php echo $status; ?></span> <?php echo $sep; ?>	
-		<a class="group-subscription-options-link" id="gsublink-<?php echo $group->id; ?>"><?php echo $link_text; ?>&nbsp;&#187;</a>
+		<span class="group-subscription-status-desc"><?php echo $status_desc; ?></span>
+		<span class="group-subscription-status<?php echo $gemail_icon_class ?>" id="gsubstat-<?php echo $group->id; ?>"><?php echo $status; ?></span> <?php echo $sep; ?>	
+		(<a class="group-subscription-options-link" id="gsublink-<?php echo $group->id; ?>" href="javascript:void(0);" title="<?php _e('Change your email subscription options for this group','bp-ass');?>"><?php echo $link_text; ?></a>)
 		<span class="ajax-loader" id="gsubajaxload-<?php echo $group->id; ?>"></span>
 	</div>
 	<div class="generic-button group-subscription-options" id="gsubopt-<?php echo $group->id; ?>">
-		<a class="group-subscription-close" id="gsubclose-<?php echo $group->id; ?>">x</a>	
 		<a class="group-sub" id="no-<?php echo $group->id; ?>">No Email</a> I will read this group on the web<br>
 		<a class="group-sub" id="sum-<?php echo $group->id; ?>">Weekly Summary</a> Get a summary of topics each <?php echo ass_weekly_digest_week(); ?><br>
 		<a class="group-sub" id="dig-<?php echo $group->id; ?>">Daily Digest</a> Get the day's activity bundled into one email<br>
 		<a class="group-sub" id="sub-<?php echo $group->id; ?>">New Topics</a> Send new topics as they arrive (but no replies)<br>
-		<a class="group-sub" id="supersub-<?php echo $group->id; ?>">All Email</a> Send all group activity as it arrives
+		<a class="group-sub" id="supersub-<?php echo $group->id; ?>">All Email</a> Send all group activity as it arrives<br>
+		<a class="group-subscription-close" id="gsubclose-<?php echo $group->id; ?>">close</a>
 	</div>
 	
 	<?php
@@ -518,9 +531,13 @@ add_action( 'groups_leave_group', 'ass_unsubscribe_on_leave', 100, 2 );
 // when a user joins a group, set their default subscription level
 function ass_set_default_subscription( $groups_member ){
 	global $bp;
-	
+		
 	// only set the default if the user has no subscription history for this group
 	if ( ass_get_group_subscription_status( $groups_member->user_id, $groups_member->group_id ) )
+		return;
+
+	//if the person has requested access to a private group but has not been approved, don't subscribe them
+	if ( !$groups_member->is_confirmed )
 		return;
 	
 	if ( $default_gsub = groups_get_groupmeta( $groups_member->group_id, 'ass_default_subscription' ) ) {
@@ -649,25 +666,25 @@ function ass_topic_follow_or_mute_link() {
 			
 	if ( $topic_status == 'mute' || ( $group_status != 'supersub' && !$topic_status ) ) {
 		$action = 'follow';
-		$link_text = 'Follow';
-		$title = 'You are not following this topic. Click to follow it and get email updates for new posts';
+		$link_text = __('Follow','bp-ass');
+		$title = __('You are not following this topic. Click to follow it and get email updates for new posts','bp-ass');
 	} else if ( $topic_status == 'sub' || ( $group_status == 'supersub' && !$topic_status ) ) {
 		$action = 'mute';
-		$link_text = 'Mute';
-		$title = 'You are following this topic. Click to stop getting email updates';
+		$link_text = __('Mute','bp-ass');
+		$title = __('You are following this topic. Click to stop getting email updates','bp-ass');
 	} else {
 		echo 'nothing'; // do nothing
 	}
 	
 	if ( $topic_status == 'mute' )
-		$title = 'This conversation is muted. Click to follow it';
+		$title = __('This conversation is muted. Click to follow it','bp-ass');
 			
 	if ( $action && $bp->action_variables[0] == 'topic' ) { // we're viewing one topic
-		echo "<div class=\"generic-button ass-topic-subscribe\"><a title=\"{$title}\" 
-			id=\"{$action}-{$topic_id}\">{$link_text} this topic</a></div>"; 
+		echo '<div class="generic-button ass-topic-subscribe"><a title="'.$title.'" 
+			id="'.$action.'-'.$topic_id.'">'.$link_text.' '.__('this topic','bp-ass').'</a></div>'; 
 	} else if ( $action )  { // we're viewing a list of topics
-		echo "<td class=\"td-email-sub\"><div class=\"generic-button ass-topic-subscribe\"><a title=\"{$title}\" 
-			id=\"{$action}-{$topic_id}\">{$link_text}</a></div></td>"; 
+		echo '<td class="td-email-sub"><div class="generic-button ass-topic-subscribe"><a title="'.$title.'" 
+			id="'.$action.'-'.$topic_id.'">'.$link_text.'</a></div></td>'; 
 	}
 }
 add_action( 'bp_directory_forums_extra_cell', 'ass_topic_follow_or_mute_link', 50 );
@@ -682,7 +699,7 @@ function ass_after_topic_title_head() {
 	if ( !$bp->groups->current_group->is_member )
 		return;
 		
-	echo '<th id="th-email-sub">Email</th>';
+	echo '<th id="th-email-sub">'.__('Email','bp-ass').'</th>';
 }
 add_filter( 'bp_directory_forums_extra_cell_head', 'ass_after_topic_title_head', 3 ); 
 
@@ -786,14 +803,14 @@ function ass_clean_subject( $subject ) {
 		$subject = preg_replace( '/ in the group /', '" in the group ', $subject_quotes );
 	
 	$subject = preg_replace( '/:$/', '', $subject ); // remove trailing colon
-	$subject = strip_tags( $subject );
+	$subject = html_entity_decode( strip_tags( $subject ) );
 		
-	return $subject;
+	return apply_filters( 'ass_clean_subject', $subject );
 }
 
 function ass_clean_subject_html( $subject ) {
 	$subject = preg_replace( '/:$/', '', $subject ); // remove trailing colon		
-	return $subject;
+	return apply_filters( 'ass_clean_subject_html', $subject );
 }
 
 
@@ -814,14 +831,16 @@ function ass_registered_long_enough( $activity_user_id ) {
 
 
 // show group email subscription status on group member pages (for admins and mods only)
-function ass_show_subscription_status_in_member_list() {
+function ass_show_subscription_status_in_member_list( $user_id='' ) {
 	global $bp, $members_template;
 	
 	$group_id = $bp->groups->current_group->id;
 	
-	if ( groups_is_user_admin( $bp->loggedin_user->id , $group_id ) || groups_is_user_mod( $bp->loggedin_user->id , $group_id ) || is_site_admin() ) {		
-		$sub_type = ass_get_group_subscription_status( $members_template->member->user_id, $group_id );
-		echo '<div class="ass_members_status"> Email status: ' . ass_subscribe_translate( $sub_type ) . '</div>';
+	if ( groups_is_user_admin( $bp->loggedin_user->id , $group_id ) || groups_is_user_mod( $bp->loggedin_user->id , $group_id ) || is_site_admin() ) {
+		if ( !$user_id ) 
+			$user_id = $members_template->member->user_id;	
+		$sub_type = ass_get_group_subscription_status( $user_id, $group_id );
+		echo '<div class="ass_members_status">'.__('Email status:','bp-ass'). ' ' . ass_subscribe_translate( $sub_type ) . '</div>';
 	}
 }
 add_action( 'bp_group_members_list_item_action', 'ass_show_subscription_status_in_member_list', 100 );
@@ -829,23 +848,25 @@ add_action( 'bp_group_members_list_item_action', 'ass_show_subscription_status_i
 
 
 // add links to the group admin manage members section so admins can change user's email status
-function ass_manage_members_email_status() {
+function ass_manage_members_email_status(  $user_id='' ) {
 	global $members_template, $groups_template, $bp;
 	
 	if ( get_option('ass-admin-can-edit-email') == 'no' )
 		return;
-	
-	$user_id = $members_template->member->user_id;
+		
+	if ( !$user_id ) 
+		$user_id = $members_template->member->user_id;
+		
 	$group = &$groups_template->group;
-	$group_url = bp_get_group_permalink( $group );
-	$sub_type = ass_get_group_subscription_status( $members_template->member->user_id, $group->id );
-	echo '<div class="ass_manage_members_links"> Email status: ' . ass_subscribe_translate( $sub_type ) . '.';	
-	echo ' &nbsp; Change to: ';
-	echo '<a href="' . wp_nonce_url( $group_url.'admin/manage-members/email/no/'.$user_id, 'ass_member_email_status' ) . '">No Email</a> | ';
-	echo '<a href="' . wp_nonce_url( $group_url.'admin/manage-members/email/sum/'.$user_id, 'ass_member_email_status' ) . '">Weekly</a> | ';
-	echo '<a href="' . wp_nonce_url( $group_url.'admin/manage-members/email/dig/'.$user_id, 'ass_member_email_status' ) . '">Daily</a> | ';
-	echo '<a href="' . wp_nonce_url( $group_url.'admin/manage-members/email/sub/'.$user_id, 'ass_member_email_status' ) . '">New Topics</a> | ';
-	echo '<a href="' . wp_nonce_url( $group_url.'admin/manage-members/email/supersub/'.$user_id, 'ass_member_email_status' ) . '">All Email</a>';
+	$group_url = bp_get_group_permalink( $group ) . 'admin/manage-members/email';
+	$sub_type = ass_get_group_subscription_status( $user_id, $group->id );
+	echo '<div class="ass_manage_members_links"> '.__('Email status:','bp-ass').' ' . ass_subscribe_translate( $sub_type ) . '.';	
+	echo ' &nbsp; '.__('Change to:','bp-ass').' ';
+	echo '<a href="' . wp_nonce_url( $group_url.'/no/'.$user_id, 'ass_member_email_status' ) . '">'.__('No Email','bp-ass').'</a> | ';
+	echo '<a href="' . wp_nonce_url( $group_url.'/sum/'.$user_id, 'ass_member_email_status' ) . '">'.__('Weekly','bp-ass').'</a> | ';
+	echo '<a href="' . wp_nonce_url( $group_url.'/dig/'.$user_id, 'ass_member_email_status' ) . '">'.__('Daily','bp-ass').'</a> | ';
+	echo '<a href="' . wp_nonce_url( $group_url.'/sub/'.$user_id, 'ass_member_email_status' ) . '">'.__('New Topics','bp-ass').'</a> | ';
+	echo '<a href="' . wp_nonce_url( $group_url.'/supersub/'.$user_id, 'ass_member_email_status' ) . '">'.__('All Email','bp-ass').'</a>';
 	echo '</div>';
 }
 add_action( 'bp_group_manage_members_admin_item', 'ass_manage_members_email_status' );
@@ -868,7 +889,7 @@ function ass_manage_members_email_update() {
 				return false;
 
 			ass_group_subscription( $action, $user_id, $bp->groups->current_group->id );
-			bp_core_add_message( __( 'User email status changed successfully', 'buddypress' ) );
+			bp_core_add_message( __( 'User email status changed successfully', 'bp-ass' ) );
 			bp_core_redirect( bp_get_group_permalink( $bp->groups->current_group ) . 'admin/manage-members/' );
 		}
 	}
@@ -876,6 +897,60 @@ function ass_manage_members_email_update() {
 add_action( 'wp', 'ass_manage_members_email_update', 4 );
 
 
+
+// Site admin can change the email settings for ALL users in a group
+function ass_change_all_email_sub() {
+	global $groups_template, $bp;
+		
+	if ( !is_site_admin() )
+		return false;
+	
+	$group = &$groups_template->group;
+		
+	if (! $default_email_sub = ass_get_default_subscription( $group ) )
+		$default_email_sub = 'no';
+		
+	echo '<p><br>Site Admin Only: update email subscription settings for ALL members to the default: <i>' . ass_subscribe_translate( $default_email_sub ) . '</i>.  Warning: this is not reversible so use with caution. <a href="' . wp_nonce_url( bp_get_group_permalink( $group ) . 'admin/manage-members/email-all/'. $default_email_sub, 'ass_change_all_email_sub' ) . '">Make it so!</a>';
+}
+add_action( 'bp_after_group_manage_members_admin', 'ass_change_all_email_sub' );
+
+// change all users' email status based on the function above
+function ass_manage_all_members_email_update() {
+	global $bp;
+
+	if ( $bp->current_component == $bp->groups->slug && 'manage-members' == $bp->action_variables[0] ) {
+	
+		if ( !is_site_admin() )
+			return false;
+		
+		$action = $bp->action_variables[2];	
+
+		if ( 'email-all' == $bp->action_variables[1] && ( 'no' == $action || 'sum' == $action || 'dig' == $action || 'sub' == $action || 'supersub' == $action ) ) {
+					
+			if ( !check_admin_referer( 'ass_change_all_email_sub' ) ) 
+				return false;
+			
+			$result = BP_Groups_Member::get_all_for_group( $bp->groups->current_group->id, 0, 0, 0 ); // set the last value to 1 to exclude admins
+			$members = $result['members'];
+			
+			foreach ( $members as $member ) {
+				ass_group_subscription( $action, $member->user_id, $bp->groups->current_group->id );
+			}	
+			
+			bp_core_add_message( __( 'All user email status\'s changed successfully', 'bp-ass' ) );
+			bp_core_redirect( bp_get_group_permalink( $bp->groups->current_group ) . 'admin/manage-members/' );
+		}
+	}
+}
+add_action( 'wp', 'ass_manage_all_members_email_update', 4 );
+
+
+// Add a notice at end of email notification about how to change group email subscriptions
+function ass_add_notice_to_notifications_page() {
+	echo '<p><b>'.__('Group Email Settings','bp-ass').'</b></p>';
+	echo '<p>' . sprintf( __('To change the email notification settings for your groups go to %s and click change for each group.','bp-ass') . '</p>', '<a href="'. bp_loggedin_user_domain() .'groups/">'.__('My Groups','bp-ass') .'</a>' );
+}
+add_action( 'bp_notification_settings', 'ass_add_notice_to_notifications_page', 9000 );
 
 
 
@@ -982,13 +1057,13 @@ function ass_group_subscription_notification_settings() {
 		</tr>
 		<tr>
 			<td></td>
-			<td><?php _e( 'A member replies in a forum topic you\'ve started', 'buddypress' ) ?></td>
+			<td><?php _e( 'A member replies in a forum topic you\'ve started', 'bp-ass' ) ?></td>
 			<td class="yes"><input type="radio" name="notifications[ass_replies_to_my_topic]" value="yes" <?php if ( !get_usermeta( $current_user->id, 'ass_replies_to_my_topic') || 'yes' == get_usermeta( $current_user->id, 'ass_replies_to_my_topic') ) { ?>checked="checked" <?php } ?>/></td>
 			<td class="no"><input type="radio" name="notifications[ass_replies_to_my_topic]" value="no" <?php if ( 'no' == get_usermeta( $current_user->id, 'ass_replies_to_my_topic') ) { ?>checked="checked" <?php } ?>/></td>
 		</tr>
 		<tr>
 			<td></td>
-			<td><?php _e( 'A member replies after you in a forum topic', 'buddypress' ) ?></td>
+			<td><?php _e( 'A member replies after you in a forum topic', 'bp-ass' ) ?></td>
 			<td class="yes"><input type="radio" name="notifications[ass_replies_after_me_topic]" value="yes" <?php if ( !get_usermeta( $current_user->id, 'ass_replies_after_me_topic') || 'yes' == get_usermeta( $current_user->id, 'ass_replies_after_me_topic') ) { ?>checked="checked" <?php } ?>/></td>
 			<td class="no"><input type="radio" name="notifications[ass_replies_after_me_topic]" value="no" <?php if ( 'no' == get_usermeta( $current_user->id, 'ass_replies_after_me_topic') ) { ?>checked="checked" <?php } ?>/></td>
 		</tr>
@@ -1039,6 +1114,10 @@ function ass_admin_options() {
 		<?php wp_nonce_field( 'ass_admin_settings' ); ?>
 
 		<h3><?php _e( 'Digests & Summaries', 'bp-ass' ) ?></h3>
+		
+		<p><b><a href="<?php bloginfo('url') ?>?sum=1" target="_blank">View queued digest items</a></b> (in new window)<br>As admin, you can see what is currently in the email queue by adding ?sum=1 to your url. This will not fire the digest, it will just show you what is waiting to be sent.<br>
+		</p>
+		
 		<p>
 			<label for="ass_digest_time"><?php _e( '<strong>Daily Digests</strong> should be sent at this time:', 'bp-ass' ) ?> </label>
 			<select name="ass_digest_time[hours]" id="ass_digest_time[hours]">
@@ -1073,9 +1152,10 @@ function ass_admin_options() {
 		</p>
 		
 		<p><i><?php echo sprintf( __( 'The server timezone is %s (%s); the current server time is %s (%s); and the day is %s.', 'bp-ass' ), date( 'T' ), date( 'e' ), date( 'g:ia' ), date( 'H:i' ), date( 'l' ) ) ?></i>
+		<br>
+		<br>
 		
-		<br>
-		<br>
+
 		<h3><?php _e('Group Admin Abilities', 'bp-ass'); ?></h3>
 		<p>Allow group admins and mods to change members' email subscription settings: 
 		<?php $admins_can_edit_status = get_option('ass-admin-can-edit-email'); ?>
@@ -1169,5 +1249,6 @@ function ass_testing_func() {
 }
 //add_action('bp_before_container','ass_testing_func');
 add_action('bp_after_container','ass_testing_func');
+
 
 ?>
