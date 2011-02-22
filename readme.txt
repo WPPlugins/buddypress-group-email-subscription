@@ -3,10 +3,12 @@ Contributors: dwenaus, boonebgorges
 Description: This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available.
 Tags: buddypress, bp, activities, activity, groups, group, emails, email, notifications, notification, subscribe, subscription, digest, summary
 Requires at least: 2.9.1 BP 1.2
-Tested up to: 3.0.1 BP 1.2.5.2
-Stable tag: trunk
+Tested up to: 3.0.5 BP 1.2.7
+Stable tag: 2.8
 
 == Description ==
+
+Note for BuddyPress 1.2.6 users: upgrade to BuddyPress version 1.2.7.
 
 This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available. Each user can choose how they want to subscribe to their groups. The plugin works for hundreds of groups and users.
 
@@ -45,7 +47,18 @@ To protect against spam, you can set a minimum number of days users need to be r
 GROUP ADMINS CAN SET SUBSCRIPTION LEVEL
 Group admins can set the subscription level for existing users in the manage members admin page - either one by one or all at once.
 
-The plugin is fully internationalized.
+INTERNATIONALIZATION
+The plugin is fully internationalized (thanks to chestnut_jp) Please send language po and mo files to deryk@bluemandala.com and i'll include them.  
+
+TRANSLATORS
+- japanese - http://buddypress.org/community/members/chestnut_jp/
+- spanish - Williams Castillo
+- italian - Stefano Russo
+- french - http://www.claudegagne-photo.com
+- brazilian portuguese - www.congregacao.net
+- dutch - Anja werkgroepen.net/wordpress
+- swedish - Thomas Schneider
+- german - can someone write this... :)
 
 NOTE TO PLUGIN AUTHORS
 If your plugin posts updates to the standard BuddyPress activity stream, then group members who are subscribed via 3. Daily Digest and 5. All Email will get your updates automatically. However people subscribed as 2. Weekly Summary and 4. New Topic will not. If you feel some of your plugin's updates are very important and want to make sure all subscribed members them, then you can filter  'ass_this_activity_is_important' and return TRUE when $type matches your activity. See the ass_this_activity_is_important() function in bp-activity-subscription-functions.php for code you can copy and use. An example: adding a new wiki page would be considered important and should be filtered in, whereas a comment on a wiki page would be less important and should not be hooked in.
@@ -68,6 +81,24 @@ If your plugin posts updates to the standard BuddyPress activity stream, then gr
 7. Admin Settings
 
 == Changelog ==
+
+= 2.8 =
+bunch of new updates/fixes:  group activity replies are now registered in the plugin and emailed/digested accordingly. Users can now choose to get emails for posts they make (in their settings page). Useful filters were added, you can now add a header or footer to the digest emails. Fixed a bug where group names were sometimes missing for private groups in the digest. Fixed minor bug where people on weekly digest who followed a single topic don't get any emails. Added swedish translation. 
+
+= 2.7.9 =
+now translated in japanese, spanish, french, portuguese, italian and dutch. no changes to the code on this update.
+
+= 2.7.8 =
+internationalization bug finally fixed. Spanish and Italian now included. 'Email Options' is now translatable
+
+= 2.7.7 =
+internationalization bug fixed.
+
+= 2.7.6 =
+the cron schedule is now fully fixed, thanks to gvvaughan. plus the plugin is now fully internationalized thanks to chestnut_jp.
+
+= 2.7.5 =
+the plugin is now fully internationalized thanks to chestnut_jp! Please send other language po and mo files to deryk@bluemandala.com and i'll include them. load_plugin_textdomain is used also. NOTE: due to a bug in buddypress 1.2.6 users will not be able to see their notifications page (see here for a fix http://trac.buddypress.org/changeset/3375)
 
 = 2.7.3 =
 fixed bug where hidden groups would not have names in digest, added link to view digest queue in back end (add ?sum=1 to your url to see queue)

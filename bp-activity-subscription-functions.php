@@ -37,7 +37,7 @@ function ass_group_notification_new_forum_topic( $content ) {
 	/* Subject & Content */
 	$action = ass_clean_subject( $content->action );
 	$subject = $action . ' [' . get_blog_option( BP_ROOT_BLOG, 'blogname' ) . ']';
-	$the_content = html_entity_decode( strip_tags( stripslashes( $content->content ) ) );
+	$the_content = apply_filters( 'bp_ass_new_topic_content', html_entity_decode( strip_tags( stripslashes( $content->content ) ) ), $content );
 	
 	$message = sprintf( __(
 '%s
@@ -52,17 +52,20 @@ To view or reply to this topic, log in and go to:
 
 	/* Content footer */
 	$settings_link = $bp->root_domain . '/' . $bp->groups->slug . '/' . $bp->groups->current_group->slug . '/notifications/';
-	$message .= sprintf( __( 'To disable these notifications please log in and go to: %s', 'buddypress' ), $settings_link );
+	$message .= sprintf( __( 'To disable these notifications please log in and go to: %s', 'bp-ass' ), $settings_link );
 	
 	$group_id = $content->item_id;	
 	$subscribed_users = groups_get_groupmeta( $group_id , 'ass_subscribed_users' );
 	
 	// cycle through subscribed members and send an email
 	foreach ( (array)$subscribed_users as $user_id => $group_status ) { 		
-
-		if ( $user_id == $bp->loggedin_user->id )  // don't send email to topic author	
-			continue;
 		
+		// Does the author want updates of his own posts?	
+		if ( $user_id == $bp->loggedin_user->id ) {
+			if ( !ass_self_post_notification() )
+				continue;
+		}
+	
 		if ( $group_status == 'sub' || $group_status == 'supersub' )  {
 		
 			if ( !$ass_item_is_new ) //don't send emails for item edits (but do update the digest)
@@ -112,14 +115,14 @@ function ass_group_notification_forum_reply( $content ) {
 	/* Subject & Content */
 	$action = ass_clean_subject( $content->action );
 	$subject = $action . ' [' . get_blog_option( BP_ROOT_BLOG, 'blogname' ) . ']';
-	$the_content = html_entity_decode( strip_tags( stripslashes( $content->content ) ) );
+	$the_content = apply_filters( 'bp_ass_forum_reply_content', html_entity_decode( strip_tags( stripslashes( $content->content ) ) ), $content );
 	
 	$message = sprintf( __(
 '%s
 
 "%s"
 
-To view or reply to this topic, log in and follow the link below:
+To view or reply to this topic, log in and go to:
 %s
 
 ---------------------
@@ -127,7 +130,7 @@ To view or reply to this topic, log in and follow the link below:
 
 	/* Content footer */
 	$settings_link = $bp->root_domain . '/' . $bp->groups->slug . '/' . $bp->groups->current_group->slug . '/notifications/';
-	$message .= sprintf( __( 'To disable these notifications please log in and go to: %s', 'buddypress' ), $settings_link );
+	$message .= sprintf( __( 'To disable these notifications please log in and go to: %s', 'bp-ass' ), $settings_link );
 
 	$group_id = $content->item_id;
 	//$user_ids = BP_Groups_Member::get_group_member_ids( $group_id );
@@ -149,19 +152,22 @@ To view or reply to this topic, log in and follow the link below:
 	}
 	
 	foreach ( (array)$subscribed_users as $user_id => $group_status ) {
-		if ( $user_id == $bp->loggedin_user->id )  // don't send email to topic author	
-			continue;
+		// Does the author want updates of his own posts?	
+		if ( $user_id == $bp->loggedin_user->id ) {
+			if ( !ass_self_post_notification() ) {
+				continue;
+			}
+		}
 		
-		$send_it = NULL;
-		//$group_status = $subscribed_users[ $user_id ]; // only need this if we're looping through user_ids
+		$send_it = false;
 		$topic_status = $user_topic_status[ $user_id ];
-	
-	 	//echo '<p>uid:' . $user_id .' | gstat:' . $group_status . ' | tstat:'.$topic_status . ' | owner:'.$topic->topic_poster . ' | prev:'.$previous_posters[ $user_id ];
+
+		//header('HTTP/1.1 200 OK'); echo '<p>uid:' . $user_id .' | gstat:' . $group_status . ' | tstat:'.$topic_status . ' | owner:'.$topic->topic_poster . ' | prev:'.$previous_posters[ $user_id ]; 
 		
 		if ( $topic_status == 'mute' )  // the topic mute button will override the subscription options below
 			continue;
 		
-		if ( $group_status == 'sum' ) // skip if user set to weekly summary
+		if ( $group_status == 'sum' && $topic_status != 'sub' ) // skip if user set to weekly summary (and they're not following this topic) // maybe not neccedary, but good to be cautious
 			continue;
 		
 		if ( $group_status == 'supersub' )
@@ -197,12 +203,18 @@ add_action( 'bp_activity_after_save', 'ass_group_notification_forum_reply' );
 
 
 // The email notification function for all other activity
-// as of right now activity_comment is not caught because it is missing the proper group_id a track request has be added for this feature at http://trac.buddypress.org/ticket/2388
 function ass_group_notification_activity( $content ) {
 	global $bp;
-	$type = $content->type;	
+	$type = $content->type;
 	
-	/* all other activity notifications */	
+	// teeny hack to get group activity update replies to work (there is no group id passed in $content, but we can get it from $bp->groups->current_group)
+	if ( $bp->current_component == 'groups' && $content->component == 'activity' && $type == 'activity_comment' ){
+		$content->component = 'groups';
+		$content->item_id = $bp->groups->current_group->id;
+		$content->action = ass_clean_subject_html( $content->action ) . ' ' . __( 'in the group', 'bp-ass' ) . ' ' . $bp->groups->current_group->name;
+	}
+		
+	/* all other group activity notifications */	
 	if ( $content->component != 'groups' || $type == 'new_forum_topic' || $type == 'new_forum_post' || $type == 'created_group' )
 		return;
 
@@ -215,10 +227,8 @@ function ass_group_notification_activity( $content ) {
 	/* Subject & Content */
 	$action = ass_clean_subject( $content->action );
 	$subject = $action . ' [' . get_blog_option( BP_ROOT_BLOG, 'blogname' ) . ']';
-	$the_content = html_entity_decode( strip_tags( stripslashes( $content->content ) ) );
-	
-	// TODO: if there is no content, perhaps we should not send the email?
-		
+	$the_content = apply_filters( 'bp_ass_activity_notification_content', html_entity_decode( strip_tags( stripslashes( $content->content ) ) ), $content );
+			
 	/* If it's an activity item, switch the activity permalink to the group homepage rather than the user's homepage */
 	$activity_permalink = ( isset( $content->primary_link ) && $content->primary_link != bp_core_get_user_domain( $content->user_id ) ) ? $content->primary_link : bp_get_group_permalink( $bp->groups->current_group );
 	
@@ -227,7 +237,7 @@ function ass_group_notification_activity( $content ) {
 
 "%s"
 
-To view or reply, log in and follow the link below:
+To view or reply, log in and go to:
 %s
 
 ---------------------
@@ -235,27 +245,22 @@ To view or reply, log in and follow the link below:
 
 	/* Content footer */
 	$settings_link = $bp->root_domain . '/' . $bp->groups->slug . '/' . $bp->groups->current_group->slug . '/notifications/';
-	$message .= sprintf( __( 'To disable these notifications please log in and go to: %s', 'buddypress' ), $settings_link );
+	$message .= sprintf( __( 'To disable these notifications please log in and go to: %s', 'bp-ass' ), $settings_link );
 
 	$group_id = $content->item_id;
-	$subscribed_users = groups_get_groupmeta( $group_id , 'ass_subscribed_users' );
-	
-	//if ( $type == 'joined_group' )  // a failed attempt at restricting group join email to admins and mods
-	//	$group_admins_mods = ass_get_group_admins_mods( $group_id );
-		
+	$subscribed_users = groups_get_groupmeta( $group_id , 'ass_subscribed_users' );		
 	$this_activity_is_important = apply_filters( 'ass_this_activity_is_important', false, $type );	
 	
 	// cycle through subscribed users
 	foreach ( (array)$subscribed_users as $user_id => $group_status ) { 			
 		//echo '<p>uid: ' . $user_id .' | gstat: ' . $group_status ;
 
-		if ( $user_id == $bp->loggedin_user->id )  // don't send email to topic author	
-			continue;
+		// Does the author want updates of his own posts?	
+		if ( $user_id == $bp->loggedin_user->id ) {
+			if ( !ass_self_post_notification() )
+				continue;
+		}
 		
-		//if ( $type == 'joined_group' ) // a failed attempt at restricting group joins to admins and mods
-		//	if ( !$group_admins_mods[ $user_id ] )
-		//		continue;
-			
 		// activity update notifications only go to Email and Digest. However plugin authors can make important activity updates get emailed out to Weekly summary and New topics by using the ass_group_notification_activity action hook. 
 		
 		if ( $group_status == 'supersub' || $group_status == 'sub' && $this_activity_is_important ) {
@@ -270,7 +275,7 @@ To view or reply, log in and follow the link below:
 	}
 	
 	//echo '<p>Subject: ' . $subject;
-	//echo '<pre>'; print_r( $message ); echo '</pre>';	
+	//echo '<pre>'; print_r( $message ); echo '</pre>';
 }
 add_action( 'bp_activity_after_save' , 'ass_group_notification_activity' , 50 );
 
@@ -355,7 +360,7 @@ function ass_group_subscribe_settings ( $group = false ) {
 	
 	?>
 	<div id="ass-email-subscriptions-options-page">
-	<h3 class="activity-subscription-settings-title">Email Subscription Options</h3>
+	<h3 class="activity-subscription-settings-title"><?php _e('Email Subscription Options', 'bp-ass') ?></h3>
 	<form action="<?php echo $submit_link ?>" method="post">
 	<input type="hidden" name="ass_group_id" value="<?php echo $group->id; ?>"/>
 	<?php wp_nonce_field( 'ass_subscribe' ); ?>
@@ -387,7 +392,7 @@ function ass_group_subscribe_settings ( $group = false ) {
 	<div class="ass-email-explain"><?php _e('Send all group activity as it arrives', 'bp-ass'); ?></div>
 	</div>
 
-	<input type="submit" value="Save Settings" id="ass-save" name="ass-save" class="button-primary">
+	<input type="submit" value="<?php _e('Save Settings', 'bp-ass') ?>" id="ass-save" name="ass-save" class="button-primary">
 
 	<p class="ass-sub-note"><?php _e('Note: Normally, you receive email notifications for topics you start or comment on. This can be changed at', 'bp-ass'); ?> <a href="<?php echo $bp->loggedin_user->domain . 'settings/notifications/' ?>"><?php _e('email notifications', 'bp-ass'); ?></a>.</p>
 	
@@ -483,12 +488,12 @@ function ass_group_subscribe_button( $group = false ) {
 		<span class="ajax-loader" id="gsubajaxload-<?php echo $group->id; ?>"></span>
 	</div>
 	<div class="generic-button group-subscription-options" id="gsubopt-<?php echo $group->id; ?>">
-		<a class="group-sub" id="no-<?php echo $group->id; ?>">No Email</a> I will read this group on the web<br>
-		<a class="group-sub" id="sum-<?php echo $group->id; ?>">Weekly Summary</a> Get a summary of topics each <?php echo ass_weekly_digest_week(); ?><br>
-		<a class="group-sub" id="dig-<?php echo $group->id; ?>">Daily Digest</a> Get the day's activity bundled into one email<br>
-		<a class="group-sub" id="sub-<?php echo $group->id; ?>">New Topics</a> Send new topics as they arrive (but no replies)<br>
-		<a class="group-sub" id="supersub-<?php echo $group->id; ?>">All Email</a> Send all group activity as it arrives<br>
-		<a class="group-subscription-close" id="gsubclose-<?php echo $group->id; ?>">close</a>
+		<a class="group-sub" id="no-<?php echo $group->id; ?>"><?php _e('No Email', 'bp-ass') ?></a> <?php _e('I will read this group on the web', 'bp-ass') ?><br>
+		<a class="group-sub" id="sum-<?php echo $group->id; ?>"><?php _e('Weekly Summary', 'bp-ass') ?></a> <?php _e('Get a summary of topics each', 'bp-ass') ?> <?php echo ass_weekly_digest_week(); ?><br>
+		<a class="group-sub" id="dig-<?php echo $group->id; ?>"><?php _e('Daily Digest', 'bp-ass') ?></a> <?php _e('Get the day\'s activity bundled into one email', 'bp-ass') ?><br>
+		<a class="group-sub" id="sub-<?php echo $group->id; ?>"><?php _e('New Topics', 'bp-ass') ?></a> <?php _e('Send new topics as they arrive (but no replies)', 'bp-ass') ?><br>
+		<a class="group-sub" id="supersub-<?php echo $group->id; ?>"><?php _e('All Email', 'bp-ass') ?></a> <?php _e('Send all group activity as it arrives', 'bp-ass') ?><br>
+		<a class="group-subscription-close" id="gsubclose-<?php echo $group->id; ?>"><?php _e('close', 'bp-ass') ?></a>
 	</div>
 	
 	<?php
@@ -540,7 +545,9 @@ function ass_set_default_subscription( $groups_member ){
 	if ( !$groups_member->is_confirmed )
 		return;
 	
-	if ( $default_gsub = groups_get_groupmeta( $groups_member->group_id, 'ass_default_subscription' ) ) {
+	$default_gsub = apply_filters( 'ass_default_subscription_level', groups_get_groupmeta( $groups_member->group_id, 'ass_default_subscription' ), $groups_member->group_id );
+	
+	if ( $default_gsub ) {
 		ass_group_subscription( $default_gsub, $groups_member->user_id, $groups_member->group_id );
 	}
 }
@@ -559,7 +566,7 @@ function ass_join_group_message( $group_id, $user_id ) {
 	if ( !$status )
 		$status = 'no';
 
-	bp_core_add_message( __( 'You successfully joined the group. Your group email status is: ', 'buddypress' ) . ass_subscribe_translate( $status ) );
+	bp_core_add_message( __( 'You successfully joined the group. Your group email status is: ', 'bp-ass' ) . ass_subscribe_translate( $status ) );
 	
 }
 add_action( 'groups_join_group', 'ass_join_group_message', 1, 2 );
@@ -601,7 +608,7 @@ function ass_default_subscription_settings( $setting ) {
 }
 
 
-// Save the announce group setting in the group meta, if normal, delete it
+// Save the default group subscription setting in the group meta, if no, delete it
 function ass_save_default_subscription( $group ) { 
 	global $bp, $_POST;
 	
@@ -910,7 +917,7 @@ function ass_change_all_email_sub() {
 	if (! $default_email_sub = ass_get_default_subscription( $group ) )
 		$default_email_sub = 'no';
 		
-	echo '<p><br>Site Admin Only: update email subscription settings for ALL members to the default: <i>' . ass_subscribe_translate( $default_email_sub ) . '</i>.  Warning: this is not reversible so use with caution. <a href="' . wp_nonce_url( bp_get_group_permalink( $group ) . 'admin/manage-members/email-all/'. $default_email_sub, 'ass_change_all_email_sub' ) . '">Make it so!</a>';
+	echo '<p><br>'.__('Site Admin Only: update email subscription settings for ALL members to the default:', 'bp-ass').' <i>' . ass_subscribe_translate( $default_email_sub ) . '</i>.  '.__('Warning: this is not reversible so use with caution.', 'bp-ass').' <a href="' . wp_nonce_url( bp_get_group_permalink( $group ) . 'admin/manage-members/email-all/'. $default_email_sub, 'ass_change_all_email_sub' ) . '">'.__('Make it so!', 'bp-ass').'</a>';
 }
 add_action( 'bp_after_group_manage_members_admin', 'ass_change_all_email_sub' );
 
@@ -977,11 +984,11 @@ function ass_admin_notice_form() {
 		<form action="<?php echo $submit_link ?>" method="post">
 		<?php wp_nonce_field( 'ass_admin_notice' ); ?>
 		<input type="hidden" name="ass_group_id" value="<?php echo $bp->groups->current_group->id; ?>"/>
-		Email Subject:<br>
+		<?php _e('Email Subject:', 'bp-ass') ?><br>
 		<input type="text" name="ass_admin_notice_subject" value=""/><br><br>
-		Email Content:<br>
+		<?php _e('Email Content:', 'bp-ass') ?><br>
 		<textarea value="" name="ass_admin_notice" id="ass-admin-notice-textarea"></textarea><br>
-		<input type="submit" name="ass_admin_notice_send" value="Email this notice to everyone in the group" />
+		<input type="submit" name="ass_admin_notice_send" value="<?php _e('Email this notice to everyone in the group', 'bp-ass') ?>" />
 		</form> 
 		<?php
 	}
@@ -989,6 +996,7 @@ function ass_admin_notice_form() {
 
 
 // This function sends an email out to all group members regardless of subscription status. 
+// TODO: change this function so the separate from is remove from the admin area and make it a checkbox under the 'add new topic' form. that way group admins can simply check off the box and it'll go to everyone. The benefit: notices are stored in the discussion form for later viewing. We should also alert the admin just how many people will get his post. 
 function ass_admin_notice() {
     global $bp;
 
@@ -1047,34 +1055,67 @@ add_action('wp', 'ass_admin_notice');
 
 // adds forum notification options in the users settings->notifications page 
 function ass_group_subscription_notification_settings() {
-	global $current_user; ?>
-	<table class="notification-settings" id="groups-notification-settings">
+	global $bp; ?>
+	<table class="notification-settings zebra" id="groups-notification-settings">
+	<thead>
 		<tr>
 			<th class="icon"></th>
-			<th class="title"><?php _e( 'Group Forum', 'buddypress' ) ?></th>
-			<th class="yes"><?php _e( 'Yes', 'buddypress' ) ?></th>
-			<th class="no"><?php _e( 'No', 'buddypress' )?></th>
+			<th class="title"><?php _e( 'Group Forum', 'bp-ass' ) ?></th>
+			<th class="yes"><?php _e( 'Yes', 'bp-ass' ) ?></th>
+			<th class="no"><?php _e( 'No', 'bp-ass' )?></th>
 		</tr>
+	</thead>
+	<tbody>
 		<tr>
 			<td></td>
 			<td><?php _e( 'A member replies in a forum topic you\'ve started', 'bp-ass' ) ?></td>
-			<td class="yes"><input type="radio" name="notifications[ass_replies_to_my_topic]" value="yes" <?php if ( !get_usermeta( $current_user->id, 'ass_replies_to_my_topic') || 'yes' == get_usermeta( $current_user->id, 'ass_replies_to_my_topic') ) { ?>checked="checked" <?php } ?>/></td>
-			<td class="no"><input type="radio" name="notifications[ass_replies_to_my_topic]" value="no" <?php if ( 'no' == get_usermeta( $current_user->id, 'ass_replies_to_my_topic') ) { ?>checked="checked" <?php } ?>/></td>
+			<td class="yes"><input type="radio" name="notifications[ass_replies_to_my_topic]" value="yes" <?php if ( !get_user_meta( $bp->displayed_user->id, 'ass_replies_to_my_topic', true ) || 'yes' == get_user_meta( $bp->displayed_user->id, 'ass_replies_to_my_topic', true ) ) { ?>checked="checked" <?php } ?>/></td>
+			<td class="no"><input type="radio" name="notifications[ass_replies_to_my_topic]" value="no" <?php if ( 'no' == get_user_meta( $bp->displayed_user->id, 'ass_replies_to_my_topic', true ) ) { ?>checked="checked" <?php } ?>/></td>
 		</tr>
 		<tr>
 			<td></td>
 			<td><?php _e( 'A member replies after you in a forum topic', 'bp-ass' ) ?></td>
-			<td class="yes"><input type="radio" name="notifications[ass_replies_after_me_topic]" value="yes" <?php if ( !get_usermeta( $current_user->id, 'ass_replies_after_me_topic') || 'yes' == get_usermeta( $current_user->id, 'ass_replies_after_me_topic') ) { ?>checked="checked" <?php } ?>/></td>
-			<td class="no"><input type="radio" name="notifications[ass_replies_after_me_topic]" value="no" <?php if ( 'no' == get_usermeta( $current_user->id, 'ass_replies_after_me_topic') ) { ?>checked="checked" <?php } ?>/></td>
+			<td class="yes"><input type="radio" name="notifications[ass_replies_after_me_topic]" value="yes" <?php if ( !get_user_meta( $bp->displayed_user->id, 'ass_replies_after_me_topic', true ) || 'yes' == get_user_meta( $bp->displayed_user->id, 'ass_replies_after_me_topic', true ) ) { ?>checked="checked" <?php } ?>/></td>
+			<td class="no"><input type="radio" name="notifications[ass_replies_after_me_topic]" value="no" <?php if ( 'no' == get_user_meta( $bp->displayed_user->id, 'ass_replies_after_me_topic', true ) ) { ?>checked="checked" <?php } ?>/></td>
 		</tr>
-
+		<tr>
+			<td></td>
+			<td><?php _e( 'Receive notifications of your own posts?', 'bp-ass' ) ?></td>
+			<td class="yes"><input type="radio" name="notifications[ass_self_post_notification]" value="yes" <?php if ( ass_self_post_notification( $bp->displayed_user->id ) ) { ?>checked="checked" <?php } ?>/></td>
+			<td class="no"><input type="radio" name="notifications[ass_self_post_notification]" value="no" <?php if ( !ass_self_post_notification( $bp->displayed_user->id ) ) { ?>checked="checked" <?php } ?>/></td>
+		</tr>
+	
 		<?php do_action( 'ass_group_subscription_notification_settings' ); ?>
+		</tbody>
 	</table>
+	
+	
 <?php
 }
 add_action( 'bp_notification_settings', 'ass_group_subscription_notification_settings' );
 
-
+/**
+ * Determine whether user should receive a notification of their own posts
+ *
+ * The main purpose of the filter is so that admins can override the setting, especially
+ * in cases where the user has not specified a setting (ie you can set the default to true)
+ *
+ * @param int $user_id Optional 
+ * @return string|array Single metadata value, or array of values
+ */
+function ass_self_post_notification( $user_id = false ) {
+	global $bp;
+	
+	if ( empty( $user_id ) )
+		$user_id = $bp->loggedin_user->id;
+	
+	$meta = get_user_meta( $user_id, 'ass_self_post_notification', true );
+	
+	$self_notify = $meta == 'yes' ? true : false;
+	
+	//if ( $user_id == 4  ) { if ( $self_notify) print_r( $bp ); print_r( $meta ); die(); }
+	return apply_filters( 'ass_self_post_notification', $self_notify, $meta, $user_id );
+}
 
 
 
@@ -1087,7 +1128,7 @@ add_action( 'bp_notification_settings', 'ass_group_subscription_notification_set
 
 // Functions to add the backend admin menu to control changing default settings
 function ass_admin_menu() {
-	add_submenu_page( 'bp-general-settings', "Group Email Options", "Group Email Options", 'manage_options', 'ass_admin_options', "ass_admin_options" );
+	add_submenu_page( 'bp-general-settings', __("Group Email Options", 'bp-ass'), __("Group Email Options", 'bp-ass'), 'manage_options', 'ass_admin_options', "ass_admin_options" );
 }
 add_action('admin_menu', 'ass_admin_menu');
 
@@ -1103,19 +1144,20 @@ function ass_admin_options() {
 		$ass_digest_time = array( 'hours' => '05', 'minutes' => '00' );
 	
 	if ( !$ass_weekly_digest = get_option( 'ass_weekly_digest' ) )
-		$ass_weekly_digest = 5; // friday
+//		$ass_weekly_digest = 5; // friday
+		$ass_weekly_digest = 0; // sunday
 		
 	$next = date( "r", wp_next_scheduled( 'ass_digest_event' ) );
 	?>
 	<div class="wrap">
-		<h2>Group Email Subscription Settings</h2>
+		<h2><?php _e('Group Email Subscription Settings', 'bp-ass'); ?></h2>
 
 		<form id="ass-admin-settings-form" method="post" action="admin.php?page=ass_admin_options">
 		<?php wp_nonce_field( 'ass_admin_settings' ); ?>
 
 		<h3><?php _e( 'Digests & Summaries', 'bp-ass' ) ?></h3>
 		
-		<p><b><a href="<?php bloginfo('url') ?>?sum=1" target="_blank">View queued digest items</a></b> (in new window)<br>As admin, you can see what is currently in the email queue by adding ?sum=1 to your url. This will not fire the digest, it will just show you what is waiting to be sent.<br>
+		<p><b><a href="<?php bloginfo('url') ?>?sum=1" target="_blank"><?php _e('View queued digest items</a></b> (in new window)<br>As admin, you can see what is currently in the email queue by adding ?sum=1 to your url. This will not fire the digest, it will just show you what is waiting to be sent.', 'bp-ass') ?><br>
 		</p>
 		
 		<p>
@@ -1151,21 +1193,21 @@ function ass_admin_options() {
 			<!-- (the summary will be sent one hour after the daily digests) -->			
 		</p>
 		
-		<p><i><?php echo sprintf( __( 'The server timezone is %s (%s); the current server time is %s (%s); and the day is %s.', 'bp-ass' ), date( 'T' ), date( 'e' ), date( 'g:ia' ), date( 'H:i' ), date( 'l' ) ) ?></i>
+		<p><i><?php $weekday = array( __("Sunday"), __("Monday"), __("Tuesday"), __("Wednesday"), __("Thursday"), __("Friday"), __("Saturday") ); echo sprintf( __( 'The server timezone is %s (%s); the current server time is %s (%s); and the day is %s.', 'bp-ass' ), date( 'T' ), date( 'e' ), date( 'g:ia' ), date( 'H:i' ), $weekday[date( 'w' )] ) ?></i>
 		<br>
 		<br>
 		
 
 		<h3><?php _e('Group Admin Abilities', 'bp-ass'); ?></h3>
-		<p>Allow group admins and mods to change members' email subscription settings: 
+		<p><?php _e('Allow group admins and mods to change members\' email subscription settings: ', 'bp-ass'); ?>
 		<?php $admins_can_edit_status = get_option('ass-admin-can-edit-email'); ?>
-		<input type="radio" name="ass-admin-can-edit-email" value="yes" <?php if ( $admins_can_edit_status == 'yes' || !$admins_can_edit_status ) echo 'checked="checked"'; ?>> yes &nbsp; 
-		<input type="radio" name="ass-admin-can-edit-email" value="no" <?php if ( $admins_can_edit_status == 'no' ) echo 'checked="checked"'; ?>> no
+		<input type="radio" name="ass-admin-can-edit-email" value="yes" <?php if ( $admins_can_edit_status == 'yes' || !$admins_can_edit_status ) echo 'checked="checked"'; ?>> <?php _e('yes', 'bp-ass') ?> &nbsp; 
+		<input type="radio" name="ass-admin-can-edit-email" value="no" <?php if ( $admins_can_edit_status == 'no' ) echo 'checked="checked"'; ?>> <?php _e('no', 'bp-ass') ?>
 		
-		<p>Allow group admins to override subscription settings and send an email to everyone in their group: 
+		<p><?php _e('Allow group admins to override subscription settings and send an email to everyone in their group: ', 'bp-ass'); ?>
 		<?php $admins_can_send_email = get_option('ass-admin-can-send-email'); ?>
-		<input type="radio" name="ass-admin-can-send-email" value="yes" <?php if ( $admins_can_send_email == 'yes' || !$admins_can_send_email ) echo 'checked="checked"'; ?>> yes &nbsp; 
-		<input type="radio" name="ass-admin-can-send-email" value="no" <?php if ( $admins_can_send_email == 'no' ) echo 'checked="checked"'; ?>> no
+		<input type="radio" name="ass-admin-can-send-email" value="yes" <?php if ( $admins_can_send_email == 'yes' || !$admins_can_send_email ) echo 'checked="checked"'; ?>> <?php _e('yes', 'bp-ass') ?> &nbsp; 
+		<input type="radio" name="ass-admin-can-send-email" value="no" <?php if ( $admins_can_send_email == 'no' ) echo 'checked="checked"'; ?>> <?php _e('no', 'bp-ass') ?>
 
 		<br>
 		<br>
@@ -1175,11 +1217,20 @@ function ass_admin_options() {
 		
 		
 			<p class="submit">
-				<input type="submit" value="Save Settings" id="bp-admin-ass-submit" name="bp-admin-ass-submit" class="button-primary">
+				<input type="submit" value="<?php _e('Save Settings', 'bp-ass') ?>" id="bp-admin-ass-submit" name="bp-admin-ass-submit" class="button-primary">
 			</p>
 
 		</form>
 		
+		<hr>
+		<form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_blank">
+		<?php echo sprintf( __('If you enjoy using this plugin %s please rate it %s.', 'bp-ass'), '<a href="http://wordpress.org/extend/plugins/buddypress-group-email-subscription/" target="_blank">', '</a>'); ?><br>
+		<?php _e('Please make a donation to the team to support ongoing development.', 'bp-ass'); ?><br>
+		<input type="hidden" name="cmd" value="_s-xclick">
+		<input type="hidden" name="hosted_button_id" value="PXD76LU2VQ5AS">
+		<input type="image" src="https://www.paypal.com/en_US/i/btn/btn_donate_SM.gif" border="0" name="submit" alt="PayPal - The safer, easier way to pay online!">
+		<img alt="" border="0" src="https://www.paypal.com/en_US/i/scr/pixel.gif" width="1" height="1">
+				
 	</div>
 	<?php
 }
@@ -1212,17 +1263,6 @@ function ass_update_dashboard_settings() {
 	
 	//echo '<pre>'; print_r( $_POST ); echo '</pre>';
 }
-
-
-function ass_custom_digest_frequency() {
-	if ( !$freq = get_option( 'ass_digest_frequency' ) )
-		return array();
-	
-	return array(
-		$freq . '_hrs' => array('interval' => $freq * 3600, 'display' => "Every $freq hours" )
-	);
-}
-add_filter( 'cron_schedules', 'ass_custom_digest_frequency' );
 
 
 
