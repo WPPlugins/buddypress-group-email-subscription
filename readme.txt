@@ -2,15 +2,13 @@
 Contributors: dwenaus, boonebgorges
 Description: This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available.
 Tags: buddypress, bp, activities, activity, groups, group, emails, email, notifications, notification, subscribe, subscription, digest, summary
-Requires at least: 2.9.1 BP 1.2
-Tested up to: 3.0.5 BP 1.2.7
-Stable tag: 2.8.2
+Requires at least: 2.9.1 (BP 1.2)
+Tested up to: 3.2.1
+Stable tag: 2.8.6
 
 == Description ==
 
-Note for BuddyPress 1.2.6 users: upgrade to BuddyPress version 1.2.7.
-
-This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available. Each user can choose how they want to subscribe to their groups. The plugin works for hundreds of groups and users.
+This powerful plugin allows people to receive email notifications of group activity, especially forum posts. Weekly or daily digests available. Each user can choose how they want to subscribe to their groups. The plugin works for hundreds of groups and users. Tested up to BuddyPress 1.2.9.
 
 EMAIL SUBSCRIPTION LEVELS
 There are 5 levels of email subscription options: 
@@ -55,13 +53,18 @@ TRANSLATORS
 - spanish - Williams Castillo
 - italian - Stefano Russo
 - french - http://www.claudegagne-photo.com
-- brazilian portuguese - www.congregacao.net
+- brazilian portuguese - www.about.me/dennisaltermann (or www.congregacao.net)
 - dutch - Anja werkgroepen.net/wordpress
 - swedish - Thomas Schneider
-- german - can someone write this... :)
+- german - Peter Peterson
+- russian - http://www.viaestvita.net/groups/
 
 NOTE TO PLUGIN AUTHORS
 If your plugin posts updates to the standard BuddyPress activity stream, then group members who are subscribed via 3. Daily Digest and 5. All Email will get your updates automatically. However people subscribed as 2. Weekly Summary and 4. New Topic will not. If you feel some of your plugin's updates are very important and want to make sure all subscribed members them, then you can filter  'ass_this_activity_is_important' and return TRUE when $type matches your activity. See the ass_this_activity_is_important() function in bp-activity-subscription-functions.php for code you can copy and use. An example: adding a new wiki page would be considered important and should be filtered in, whereas a comment on a wiki page would be less important and should not be hooked in.
+
+PLUGIN SUPPORTERS: 
+Major supporters: shambhalanetwork.org & commons.gc.cuny.edu
+Other supporters: bluedotproductions.com
 
 == Installation ==
 
@@ -69,6 +72,7 @@ If your plugin posts updates to the standard BuddyPress activity stream, then gr
 2. Go to the front end and set your email options for each of your groups
 3. On the group admin settings, set the default subscription status of existing groups
 4. For groups with existing members, go to the bottom of the manage members tab to set all members to the default subscription
+5. if emails are not being sent ensure that the activity component is turned on
 
 == Screenshots ==
 
@@ -81,6 +85,26 @@ If your plugin posts updates to the standard BuddyPress activity stream, then gr
 7. Admin Settings
 
 == Changelog ==
+= 2.8.6 =
+Added simple activity item caching to digests to reduce database queries at digest time
+Fixed bug that caused hidden items not to be sent in digests
+
+= 2.8.5 =
+added better brazilian portuguese translation, improved error checking to see if user has email before emailing them
+
+= 2.8.5 =
+fixed bug introduced in latest BP version where when an group admin manually removes a group member in Group Admin -> Manage Members -> Remove from group, the user kept getting emails, 
+added translation strings for the javascript mute/follow, 
+minor code cleanup to how digest/sumaries are stored, 
+Added Russian Translation.
+added filter to digest subject line
+fixed error where only site admins could send out instant emails and not group admins
+
+= 2.8.4 =
+Added German Translation
+
+= 2.8.3 =
+Fixed issue where activity updates had html in the email subject line
 
 = 2.8.2 =
 Fixes Dashboard panel to be compatible with WP 3.1/BP 1.2.8 multisite. Also adds a helpful "settings saved" message to dashboard panel.
