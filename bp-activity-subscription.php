@@ -3,82 +3,106 @@
 Plugin Name: BuddyPress Group Email Subscription
 Plugin URI: http://wordpress.org/extend/plugins/buddypress-group-email-subscription/
 Description: Allows group members to receive email notifications for group activity and forum posts instantly or as daily digest or weekly summary.
-Author: Deryk Wenaus, boonebgorges
-Revision Date: November 26, 2012
-Version: 3.2.2
+Author: Deryk Wenaus, boonebgorges, r-a-y
+Revision Date: November 25, 2026
+Version: 4.3.0
+Text Domain: buddypress-group-email-subscription
+Domain Path: /languages
 */
+
+/**
+ * GES revision date.
+ *
+ * @since 3.7.0
+ *
+ * @var string Date string of last revision.
+ */
+define( 'GES_REVISION_DATE', '2026-11-25 22:00 UTC' );
+
+define( 'BPGES_PLUGIN_DIR', __DIR__ );
+
+require __DIR__ . '/vendor/autoload.php';
+
+HardG\BuddyPress120URLPolyfills\Loader::init();
 
 /**
  * Main loader for the plugin.
  *
- * This function is hooked to bp_include, which is the recommended method for loading BP plugins
- * since BP 1.2.5 or so. When this function is loaded properly, it will unhook
- * activitysub_load_buddypress(). If bp_include is not fired (because you are running a legacy
- * version of BP), the legacy function will load the plugin normally.
+ * @since 2.9.0
  */
 function ass_loader() {
-	if ( bp_is_active( 'groups' ) && bp_is_active( 'activity' ) ) {
-		require_once( dirname( __FILE__ ) . '/bp-activity-subscription-main.php' );
+	if ( ! defined( 'BPGES_DEBUG_LOG_PATH' ) ) {
+		$dir = wp_upload_dir( null, false );
+		define( 'BPGES_DEBUG_LOG_PATH', trailingslashit( $dir['basedir'] ) . 'bpges-debug.log' );
 	}
 
-	remove_action( 'plugins_loaded', 'activitysub_load_buddypress', 11 );
+	$error = '';
+
+	// Old BP.
+	if ( version_compare( BP_VERSION, '2.1', '<' ) ) {
+		$error = esc_html__( 'BP Group Email Subscription v4.2.0 requires BuddyPress 2.1 or higher.', 'buddypress-group-email-subscription' );
+	} elseif ( ! bp_is_active( 'groups' ) || ! bp_is_active( 'activity' ) ) {
+		$admin_url = bp_get_admin_url( add_query_arg( array( 'page' => 'bp-components' ), 'admin.php' ) );
+
+		// translators: URL of BP's components admin page.
+		$error = sprintf( wp_kses_post( 'BuddyPress Group Email Subscription requires the BP Groups and Activity components. Please <a href="%s">activate them</a> to use this plugin.', 'buddypress-group-email-subscription' ), esc_url( $admin_url ) );
+	}
+
+	if ( $error ) {
+		if ( current_user_can( 'bp_moderate' ) ) {
+			$error_cb = function () use ( $error ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				echo '<div class="error"><p>' . $error . '</p></div>';
+			};
+
+			add_action( 'admin_notices', $error_cb );
+			add_action( 'network_admin_notices', $error_cb );
+		}
+
+		return;
+	}
+
+	require_once BPGES_PLUGIN_DIR . '/bp-activity-subscription-main.php';
 }
 add_action( 'bp_include', 'ass_loader' );
 
 /**
- * Legacy loader for BP < 1.2
+ * Textdomain loader.
  *
- * This function will be unhooked by ass_loader() when possible
+ * @since 2.5.3
  */
-function activitysub_load_buddypress() {
-	global $ass_activities;
-	if ( function_exists( 'bp_core_setup_globals' ) ) {
-		// Don't load the plugin if activity and groups are not both active
-		if ( function_exists( 'bp_is_active' ) && ( !bp_is_active( 'groups' ) || !bp_is_active( 'activity' ) ) )
-			return false;
-
-		require_once ('bp-activity-subscription-main.php');
-		return true;
-	}
-	/* Get the list of active sitewide plugins */
-	$active_sitewide_plugins = maybe_unserialize( get_site_option( 'active_sitewide_plugins' ) );
-
-	if ( !isset( $active_sidewide_plugins['buddypress/bp-loader.php'] ) )
-		return false;
-
-	if ( isset( $active_sidewide_plugins['buddypress/bp-loader.php'] ) && !function_exists( 'bp_core_setup_globals' ) ) {
-		require_once( WP_PLUGIN_DIR . '/buddypress/bp-loader.php' );
-		// Don't load the plugin if activity and groups are not both active
-		if ( function_exists( 'bp_is_active' ) && ( !bp_is_active( 'groups' ) || !bp_is_active( 'activity' ) ) )
-			return false;
-
-		require_once ('bp-activity-subscription-main.php');
-		return true;
-	}
-
-	return false;
-}
-add_action( 'plugins_loaded', 'activitysub_load_buddypress', 11 );
-
-
 function activitysub_textdomain() {
-	load_plugin_textdomain( 'bp-ass', false, dirname( plugin_basename( __FILE__ ) ) . '/languages/' );
+	load_plugin_textdomain( 'buddypress-group-email-subscription', false, dirname( plugin_basename( __FILE__ ) ) . '/languages/' );
 }
-add_action( 'init', 'activitysub_textdomain' );
+add_action( 'plugins_loaded', 'activitysub_textdomain' );
 
-
-function activitysub_setup_digest_defaults() {
-	require_once( WP_PLUGIN_DIR.'/buddypress-group-email-subscription/bp-activity-subscription-digest.php' );
+/**
+ * Activation hook.
+ *
+ * @since 2.5.3
+ * @since 3.7.0 Renamed function to handle things other than digests.
+ */
+function activitysub_setup_defaults() {
+	// Digests.
+	require_once BPGES_PLUGIN_DIR . '/bp-activity-subscription-digest.php';
 	ass_set_daily_digest_time( '05', '00' );
 	ass_set_weekly_digest_time( '4' );
-}
-register_activation_hook( __FILE__, 'activitysub_setup_digest_defaults' );
 
+	// Run updater on activation.
+	ass_loader();
+	require_once BPGES_PLUGIN_DIR . '/admin.php';
+	require_once BPGES_PLUGIN_DIR . '/updater.php';
+	new GES_Updater( true );
+}
+register_activation_hook( __FILE__, 'activitysub_setup_defaults' );
+
+/**
+ * Digest deactivation hook.
+ *
+ * @since 2.5.3
+ */
 function activitysub_unset_digests() {
 	wp_clear_scheduled_hook( 'ass_digest_event' );
 	wp_clear_scheduled_hook( 'ass_digest_event_weekly' );
 }
 register_deactivation_hook( __FILE__, 'activitysub_unset_digests' );
-
-
-?>
